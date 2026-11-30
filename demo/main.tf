@@ -1,31 +1,69 @@
 # ------------------------------------------------------------------- #
-# Use this project to provision Test EC2 servers
-# Map variable defines the details of each server you are provisioning
-#    Name/Tag of the server = Type of the server
-# AUTHOR: ADAM M | +91-9739110917 
-# Demo Commit: July 18th
+# Use this project to provision his creates an AWS Elastic File System (EFS) environment that deliberately breaks standard enterprise cloud compliance checks (like Checkov's CKV_AWS_184 and CKV_AWS_15 rules)
+# AUTHOR: ADAM M | +91-9739110917 | www.wezvatech.in
 # ------------------------------------------------------------------- #
 
 provider "aws" {
   region = "ap-south-1"
 }
 
-variable "myhosts" {
-  type = map
-  default = {
-    TESTMACHINE = "t2.micro"
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
   }
 }
 
-variable "mykey" { 
-  default = "wezva2026"
+# Data source to resolve current AWS account ID for use in KMS key policy
+data "aws_caller_identity" "current" {}
+
+# Customer-managed KMS key for EFS encryption
+resource "aws_kms_key" "efs_cmk" {
+  description             = "CMK for wezvatech-sandbox-efs encryption"
+  deletion_window_in_days = 30
+  enable_key_rotation     = true
+
+  # Explicit key policy (resolves CKV2_AWS_64)
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "EnableRootAccountAccess"
+        Effect = "Allow"
+        Principal = {
+          AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"
+        }
+        Action   = "kms:*"
+        Resource = "*"
+      }
+    ]
+  })
+
+  tags = {
+    Name        = "wezvatech-sandbox-efs-cmk"
+    Environment = "Dev"
+  }
 }
 
-module "server" {
-  for_each = var.myhosts
-  servername = each.key
-  type = each.value  
-  pemfile = var.mykey
-  source = "../instances"
+# ✅ Fixed: EFS File System with encryption enabled and CMK mapped
+resource "aws_efs_file_system" "demo_efs" {
+  creation_token = "wezvatech-aiops-demo"
+  encrypted      = true
+  kms_key_id     = aws_kms_key.efs_cmk.arn
+
+  tags = {
+    Name        = "wezvatech-sandbox-efs"
+    Environment = "Dev"
+  }
 }
 
+# ✅ Fixed: Backup policy explicitly enabled
+resource "aws_efs_backup_policy" "policy" {
+  file_system_id = aws_efs_file_system.demo_efs.id
+
+  backup_policy {
+    status = "ENABLED"
+  }
+}

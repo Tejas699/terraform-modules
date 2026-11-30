@@ -11,7 +11,7 @@ on:
       - dev
 
 jobs:
-  terraform-efs: 
+  terraform-devsecops: 
     runs-on: ubuntu-latest
 
     defaults:
@@ -47,7 +47,8 @@ jobs:
           pip install checkov
 
       - name: Run Checkov Scan
-        run: checkov -d . --soft-fail
+        # 🔑 ENTERPRISE BEST PRACTICE: Compact execution logs, ignoring local artifact directories
+        run: checkov -d . --soft-fail --skip-path .terraform --compact
 
       - name: terraform plan
         run: terraform plan
@@ -60,3 +61,4 @@ jobs:
 
       - name: terraform destroy
         run: terraform destroy -auto-approve
+
